@@ -10,6 +10,7 @@
 #include "infra/ConnectionWatcher.h"
 #include "ui/ScreenManager.h"
 #include "audio/SoundManager.h"
+#include "audio/VoiceChatManager.h"
 #include "input/KeyboardManager.h"
 
 // ─── Global instances ──────────────────────────────────
@@ -18,7 +19,11 @@ static MqttManager       mqttMgr;
 static ConnectionWatcher connWatch;
 static ScreenManager     screenMgr;
 static SoundManager      soundMgr;
+static VoiceChatManager  voiceMgr;
 static KeyboardManager   kbMgr;
+
+// ─── Voice push-to-talk state ─────────────────────────
+static bool vKeyHeld = false;
 
 // ─── Status publisher ──────────────────────────────────
 static unsigned long lastStatusPublish = 0;
@@ -109,6 +114,17 @@ void setupEventHandlers() {
                 EventBus::instance().publish(EventType::MUTE_TOGGLED);
                 break;
 
+            case 'V':  // Voice chat screen + start recording
+            case 'v':
+                if (screenMgr.current() != ScreenId::CHAT) {
+                    screenMgr.switchTo(ScreenId::CHAT);
+                }
+                if (!vKeyHeld) {
+                    vKeyHeld = true;
+                    voiceMgr.startRecording();
+                }
+                break;
+
             case 'R':  // Reconnect MQTT
             case 'r':
                 mqttMgr.reconnect();
@@ -165,8 +181,10 @@ void setup() {
     connWatch.begin();
     screenMgr.begin();
     soundMgr.begin();
+    voiceMgr.begin();
     kbMgr.begin();
 
+    screenMgr.setVoiceChatManager(&voiceMgr);
     setupEventHandlers();
 
     // Initial state
@@ -187,8 +205,25 @@ void loop() {
     mqttMgr.loop();
     connWatch.loop();
     kbMgr.loop();
+    voiceMgr.loop();
     soundMgr.loop();
     screenMgr.loop();
+
+    // Push-to-talk: detect key release
+    if (vKeyHeld && voiceMgr.getState() == VoiceChatState::RECORDING) {
+        // Check if V is still held
+        if (M5Cardputer.Keyboard.isChange()) {
+            Keyboard_Class::KeysState ks = M5Cardputer.Keyboard.keysState();
+            bool vStillPressed = false;
+            for (auto c : ks.word) {
+                if (c == 'v' || c == 'V') vStillPressed = true;
+            }
+            if (!vStillPressed) {
+                vKeyHeld = false;
+                voiceMgr.stopAndSend();
+            }
+        }
+    }
 
     publishDeviceStatus();
 
