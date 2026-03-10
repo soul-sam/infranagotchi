@@ -41,4 +41,8 @@ constexpr int SCREEN_HEIGHT = 135;
 // ─── Device ─────────────────────────────────────────────
 constexpr const char* DEVICE_NAME = "cardputer-01";
 
+// ─── Voice AI Backend ──────────────────────────────────
+constexpr const char* VOICE_AI_HOST = "195.35.19.121";
+constexpr uint16_t    VOICE_AI_PORT = 8088;
+
 }  // namespace Config

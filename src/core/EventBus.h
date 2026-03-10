@@ -20,6 +20,9 @@ enum class EventType {
     KEY_PRESSED,
     MUTE_TOGGLED,
     SCREEN_CHANGED,
+    VOICE_RECORD_START,
+    VOICE_RECORD_STOP,
+    VOICE_RESPONSE_RECEIVED,
 };
 
 using EventCallback = std::function<void(void* data)>;

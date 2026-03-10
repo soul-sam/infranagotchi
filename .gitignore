@@ -7,7 +7,14 @@ lib/
 include/
 test/
 .env
+.claude
+.claude-flow
 
 # MQTT secrets
 mqtt/config/passwd
 mqtt/.env
+
+# Voice AI backend secrets
+src/backend/.env
+src/backend/memory.db
+__pycache__/

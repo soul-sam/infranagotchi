@@ -3,6 +3,7 @@
 #include "core/Config.h"
 #include "core/EventBus.h"
 #include "domain/TamagotchiState.h"
+#include "audio/VoiceChatManager.h"
 #include <WiFi.h>
 
 // ─── Color Palette ──────────────────────────────────────
@@ -50,6 +51,7 @@ void ScreenManager::loop() {
         case ScreenId::METRICS: renderMetrics(); break;
         case ScreenId::HISTORY: renderHistory(); break;
         case ScreenId::DETAIL:  renderDetail();  break;
+        case ScreenId::CHAT:    renderChat();    break;
         case ScreenId::OFFLINE: renderOffline(); break;
     }
 
@@ -66,6 +68,7 @@ void ScreenManager::switchTo(ScreenId screen) {
             case ScreenId::METRICS: return "metrics";
             case ScreenId::HISTORY: return "history";
             case ScreenId::DETAIL:  return "detail";
+            case ScreenId::CHAT:    return "chat";
             case ScreenId::OFFLINE: return "offline";
             default: return "main";
         }
@@ -394,7 +397,7 @@ void ScreenManager::drawFooter() {
     _canvas->setTextColor(CLR_ACCENT);
     switch (_current) {
         case ScreenId::MAIN:
-            _canvas->drawString("H:Hist M:Metr S:Mute", 150, y + 2);
+            _canvas->drawString("H:Hist M:Metr V:Chat", 150, y + 2);
             break;
         case ScreenId::METRICS:
             _canvas->drawString("I:Main H:Hist", 165, y + 2);
@@ -405,10 +408,123 @@ void ScreenManager::drawFooter() {
         case ScreenId::DETAIL:
             _canvas->drawString("I:Main </>:Nav", 160, y + 2);
             break;
+        case ScreenId::CHAT:
+            _canvas->drawString("V:Falar I:Main", 158, y + 2);
+            break;
         case ScreenId::OFFLINE:
             _canvas->drawString("R:Reconnect", 170, y + 2);
             break;
     }
+}
+
+void ScreenManager::setVoiceChatManager(VoiceChatManager* vcm) {
+    _voiceChat = vcm;
+}
+
+// ═══════════════════════════════════════════════════════
+// CHAT SCREEN
+// ═══════════════════════════════════════════════════════
+void ScreenManager::renderChat() {
+    // Title bar
+    _canvas->fillRect(0, 0, Config::SCREEN_WIDTH, 16, CLR_HEADER);
+    _canvas->setTextColor(CLR_ACCENT);
+    _canvas->setTextSize(1);
+    _canvas->drawString("SAMAEL", 4, 4);
+
+    if (!_voiceChat) {
+        _canvas->setTextColor(CLR_DIM);
+        _canvas->drawString("Voice chat not available", 10, 50);
+        drawFooter();
+        return;
+    }
+
+    VoiceChatState vstate = _voiceChat->getState();
+
+    // Status indicator (right side of header)
+    switch (vstate) {
+        case VoiceChatState::RECORDING:
+            _canvas->setTextColor(CLR_RED);
+            _canvas->drawString("[REC]", 195, 4);
+            break;
+        case VoiceChatState::SENDING:
+            _canvas->setTextColor(CLR_YELLOW);
+            _canvas->drawString("[...]", 195, 4);
+            break;
+        default:
+            _canvas->setTextColor(CLR_GREEN);
+            _canvas->drawString("[OK]", 200, 4);
+            break;
+    }
+
+    // Chat history area
+    int y = 18;
+    int maxY = Config::SCREEN_HEIGHT - 26;
+    size_t count = _voiceChat->getChatCount();
+    const ChatMessage* history = _voiceChat->getChatHistory();
+
+    // Calculate visible messages from bottom up
+    if (count > 0) {
+        // Show messages starting from oldest visible
+        int lineHeight = 14;
+        int maxLines = (maxY - y) / lineHeight;
+        size_t startIdx = count > (size_t)maxLines ? count - maxLines : 0;
+
+        for (size_t i = startIdx; i < count; i++) {
+            size_t ringIdx = (i) % VoiceChatManager::MAX_CHAT_HISTORY;
+            const ChatMessage& msg = history[ringIdx];
+
+            if (y >= maxY) break;
+
+            if (msg.isUser) {
+                // User message — right aligned, dimmer
+                _canvas->setTextColor(CLR_CYAN);
+                _canvas->drawString("> ", 4, y);
+                String txt = msg.text;
+                if (txt.length() > 35) txt = txt.substring(0, 35) + "..";
+                _canvas->setTextColor(CLR_DIM);
+                _canvas->drawString(txt, 16, y);
+            } else {
+                // AI response — left aligned, bright, with face icon
+                _canvas->setTextColor(CLR_GREEN);
+                _canvas->drawString("$ ", 4, y);
+
+                // Word wrap for AI response (up to 2 lines)
+                String txt = msg.text;
+                _canvas->setTextColor(CLR_TEXT);
+                if (txt.length() > 35) {
+                    _canvas->drawString(txt.substring(0, 35), 16, y);
+                    y += lineHeight;
+                    if (y < maxY) {
+                        String rest = txt.substring(35);
+                        if (rest.length() > 35) rest = rest.substring(0, 35) + "..";
+                        _canvas->drawString(rest, 16, y);
+                    }
+                } else {
+                    _canvas->drawString(txt, 16, y);
+                }
+            }
+
+            y += lineHeight;
+        }
+    }
+
+    // Status bar (above footer)
+    int statusY = Config::SCREEN_HEIGHT - 24;
+    _canvas->fillRect(0, statusY, Config::SCREEN_WIDTH, 12, CLR_PANEL);
+
+    if (vstate == VoiceChatState::RECORDING) {
+        // Recording animation — pulsing dot
+        unsigned long pulse = (millis() / 300) % 2;
+        _canvas->setTextColor(pulse ? CLR_RED : CLR_BG);
+        _canvas->fillCircle(8, statusY + 6, 3, pulse ? CLR_RED : CLR_DIM);
+        _canvas->setTextColor(CLR_RED);
+        _canvas->drawString("Gravando...", 16, statusY + 2);
+    } else {
+        _canvas->setTextColor(CLR_DIM);
+        _canvas->drawString(_voiceChat->getStatusText(), 4, statusY + 2);
+    }
+
+    drawFooter();
 }
 
 void ScreenManager::drawFace(int centerX, int centerY) {
